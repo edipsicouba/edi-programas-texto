@@ -6,6 +6,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 import pymupdf
+from PIL import Image, ImageFilter, ImageOps
 
 pymupdf.TOOLS.mupdf_display_errors(False)
 IDIOMA = os.environ.get("IDIOMA", "spa+eng")
@@ -54,11 +55,12 @@ def _ocr(png, psm="3", idioma=None):
                 f = act[1]
                 f[0], f[1], f[2], f[3] = min(f[0], x), min(f[1], y), max(f[2], x + w), max(f[3], y + h)
                 f[4].append(c[11])
+                f[6].append(float(c[10]))
             else:
-                act = (clave, [x, y, x + w, y + h, [c[11]], clave[0] + "." + clave[1]])
+                act = (clave, [x, y, x + w, y + h, [c[11]], clave[0] + "." + clave[1], [float(c[10])]])
                 filas.append(act[1])
             conf.append(float(c[10]))
-    return [[f[0], f[1], f[2], f[3], f[5], " ".join(f[4])] for f in filas], (sum(conf) / len(conf) if conf else 0.0), len(conf)
+    return [[f[0], f[1], f[2], f[3], f[5], " ".join(f[4]), round(sum(f[6]) / len(f[6]))] for f in filas], (sum(conf) / len(conf) if conf else 0.0), len(conf)
 
 
 def _pagina_escaneada(doc_bytes, n, carpeta):
@@ -70,21 +72,28 @@ def _pagina_escaneada(doc_bytes, n, carpeta):
         png = os.path.join(carpeta, "p%d.png" % n)
         pix.save(png)
     filas, conf, palabras = _ocr(png)
-    giro = 0
-    if palabras < 15 or conf < 62:                     # puede estar de costado: probar los otros giros
-        mejor = (conf * min(palabras, 60), filas, conf, palabras, 0)
+    mejor = (conf * min(palabras, 150), filas, conf, palabras, 0, False)
+    if palabras < 15 or conf < 70:                     # fotocopia muy manchada: otra lectura con la hoja limpiada
+        otro = png.replace(".png", "_l.png")
+        with Image.open(png) as im:
+            ImageOps.autocontrast(im.filter(ImageFilter.MedianFilter(5)), cutoff=2).save(otro)
+        f2, c2, w2 = _ocr(otro, "6")
+        if c2 * min(w2, 150) > mejor[0] * 1.1:
+            mejor = (c2 * min(w2, 150), f2, c2, w2, 0, True)
+        os.remove(otro)
+    if mejor[3] < 15 or mejor[2] < 62:                 # puede estar de costado: probar los otros giros
         for g in (90, 270, 180):
             otro = png.replace(".png", "_%d.png" % g)
             with pymupdf.open(stream=doc_bytes, filetype="pdf") as d:
                 m = pymupdf.Matrix(max(ppp, 120) / 72, max(ppp, 120) / 72).prerotate(g)
                 d[n].get_pixmap(matrix=m, colorspace=pymupdf.csGRAY).save(otro)
             f2, c2, w2 = _ocr(otro)
-            if c2 * min(w2, 60) > mejor[0] * 1.15:
-                mejor = (c2 * min(w2, 60), f2, c2, w2, g)
+            if c2 * min(w2, 150) > mejor[0] * 1.15:
+                mejor = (c2 * min(w2, 150), f2, c2, w2, g, False)
             os.remove(otro)
-        _, filas, conf, palabras, giro = mejor
+    _, filas, conf, palabras, giro, limpia = mejor
     os.remove(png)
-    return {"ancho": pix.width, "alto": pix.height, "giro": giro, "confianza": round(conf, 1), "palabras": palabras, "renglones": filas}
+    return {"ancho": pix.width, "alto": pix.height, "giro": giro, "limpia": limpia, "confianza": round(conf, 1), "palabras": palabras, "renglones": filas}
 
 
 def escaneo(datos):

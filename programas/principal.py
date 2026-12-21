@@ -26,6 +26,10 @@ def cifrar(ruta, datos):
 def lista():
     pedido = [p for p in os.environ.get("PERIODOS", "todos").replace(" ", "").split(",") if p]
     filas = []
+    if pedido == ["faltan"]:                             # los que quedaron sin leer en corridas anteriores
+        with open("faltan.json", encoding="utf-8") as f, open("lista.json", "w", encoding="utf-8") as g:
+            g.write(f.read())
+        return
     for v, t in sitio.periodos():
         a = int(t[:4])
         if "todos" in pedido or t.replace("/", "-") in pedido or ("escaneos" in pedido and a <= 2007) or ("digitales" in pedido and a >= 2008):
