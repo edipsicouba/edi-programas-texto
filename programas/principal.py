@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import os
+import random
 import sys
 import time
 
@@ -43,18 +44,19 @@ def leer():
     limite, minutos = int(os.environ.get("LIMITE") or 0), int(os.environ.get("MINUTOS", 320))
     with open("lista.json", encoding="utf-8") as f:
         filas = [x for i, x in enumerate(json.load(f)) if i % partes == parte]
-    if limite:
-        filas = filas[:limite]
+    if limite and limite < len(filas):                   # prueba: una muestra al azar, siempre la misma
+        filas = random.Random(7).sample(filas, limite)
     os.makedirs(SALIDA, exist_ok=True)
     cuenta, res = {}, []
     for i, x in enumerate(filas):
         if (time.time() - t0) / 60 > minutos:
             x = dict(x, formato="sin tiempo")
         else:
+            t1 = time.time()
             try:
                 b = sitio.pedir("GET", x["url"])
                 fmt, cont, n = lectura.leer(b, "descarga=" in x["url"])
-                x = dict(x, formato=fmt, contenido=cont, paginas=n, bytes=len(b), sha256=hashlib.sha256(b).hexdigest())
+                x = dict(x, formato=fmt, contenido=cont, paginas=n, bytes=len(b), sha256=hashlib.sha256(b).hexdigest(), segundos=round(time.time() - t1, 1))
             except Exception as e:                       # un archivo malo no frena a los demás
                 x = dict(x, formato="error", error="%s: %s" % (type(e).__name__, str(e)[:150]))
             time.sleep(0.15)
