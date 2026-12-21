@@ -1,2 +1,18 @@
-# edi-programas-texto
-Lee los programas de las materias de Psicología (UBA) y los pasa a texto para analizarlos. Solo el programa: los textos no se publican acá.
+# Programas de Psicología (UBA), de escaneo a texto
+
+Programa que lee los programas de las materias de la Licenciatura en Psicología de la UBA publicados en el [Sistema Académico de la Facultad](http://academica.psi.uba.ar/Psi/Ope521_.php), de 1959 a hoy, y los pasa a texto para poder analizarlos.
+
+En este repositorio está **solo el programa**. Los textos no se publican acá: la rama `salida` guarda el resultado de la última corrida cifrado, y se abre con una clave que no está en GitHub.
+
+## Qué hace
+
+1. Arma la lista de programas de cada período.
+2. Baja cada uno y lo lee según su formato: página web (2008 a 2010), PDF con texto (desde 2011) o escaneo (hasta 2007, con OCR en castellano e inglés).
+3. Guarda los renglones con su posición en la hoja, el tamaño de letra y, en los escaneos, la confianza de la lectura.
+4. Si el sitio responde que el programa no está disponible, lo anota como «no figura».
+
+## Cómo se corre
+
+**Actions › Pasar programas a texto › Run workflow**, con los períodos y la cantidad de partes. GitHub corre cinco partes a la vez.
+
+Los pedidos al sitio van de a uno por parte, con pausas e identificados con el correo del EDI.
