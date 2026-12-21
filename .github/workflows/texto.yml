@@ -1,4 +1,5 @@
 name: Pasar programas a texto
+run-name: 'Programas a texto: ${{ inputs.periodos }}'
 
 on:
   workflow_dispatch:
@@ -16,7 +17,7 @@ on:
         default: '0'
 
 permissions:
-  contents: write                # para dejar el resultado, cifrado, en la rama «salida»
+  contents: write                # para dejar el resultado, cifrado, en una rama «salida-N» (N: número de corrida)
 
 jobs:
   lista:
@@ -76,14 +77,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: 'parte-*', path: partes, merge-multiple: true }
-      - name: Dejar el resultado cifrado en la rama «salida»
+      - name: Dejar el resultado cifrado en la rama «salida-N»
         env:
           GH_TOKEN: ${{ github.token }}
           CORRIDA: ${{ github.run_number }}
         run: |
-          mkdir r && cd r && git init -q -b salida
+          mkdir r && cd r && git init -q -b "salida-$CORRIDA"
           git config user.name "edi-programas-texto"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mv ../partes/*.bin . && echo "$CORRIDA" > corrida.txt && ls -la
           git add . && git commit -qm "Corrida $CORRIDA (textos cifrados)"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" salida
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "salida-$CORRIDA"
