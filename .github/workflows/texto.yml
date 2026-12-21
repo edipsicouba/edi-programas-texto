@@ -1,0 +1,89 @@
+name: Pasar programas a texto
+
+on:
+  workflow_dispatch:
+    inputs:
+      periodos:
+        description: 'todos, escaneos (hasta 2007), digitales (desde 2008) o períodos separados por coma (2017-1,2010-1)'
+        default: '2017-1'
+      partes:
+        description: 'En cuántas partes se reparte (GitHub corre 5 a la vez)'
+        type: choice
+        options: ['1', '5', '10', '20']
+        default: '1'
+      limite:
+        description: 'Prueba: como mucho esta cantidad de programas por parte (0 = todos)'
+        default: '0'
+
+permissions:
+  contents: write                # para dejar el resultado, cifrado, en la rama «salida»
+
+jobs:
+  lista:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      partes: ${{ steps.p.outputs.partes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt
+      - name: Listar los programas
+        env:
+          PERIODOS: ${{ inputs.periodos }}
+        run: python -m programas.principal lista
+      - id: p
+        env:
+          N: ${{ inputs.partes }}
+        run: python -c "import json,os; print('partes=' + json.dumps(list(range(int(os.environ['N'])))))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: lista, path: lista.json, retention-days: 1 }
+
+  leer:
+    needs: lista
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ${{ fromJSON(needs.lista.outputs.partes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - name: Instalar OCR
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng > /dev/null
+          pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: { name: lista }
+      - name: Leer
+        env:
+          PARTE: ${{ matrix.parte }}
+          PARTES: ${{ inputs.partes }}
+          LIMITE: ${{ inputs.limite }}
+          MINUTOS: '320'
+        run: python -m programas.principal leer
+      - uses: actions/upload-artifact@v4
+        with: { name: 'parte-${{ matrix.parte }}', path: salida/, retention-days: 1 }
+
+  reunir:
+    needs: leer
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'parte-*', path: partes, merge-multiple: true }
+      - name: Dejar el resultado cifrado en la rama «salida»
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORRIDA: ${{ github.run_number }}
+        run: |
+          mkdir r && cd r && git init -q -b salida
+          git config user.name "edi-programas-texto"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mv ../partes/*.bin . && echo "$CORRIDA" > corrida.txt && ls -la
+          git add . && git commit -qm "Corrida $CORRIDA (textos cifrados)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" salida
