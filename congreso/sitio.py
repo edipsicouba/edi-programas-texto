@@ -39,8 +39,8 @@ def listar(a):
         n, v = re.search(r'name="([^"]*)"', t), re.search(r'value="([^"]*)"', t)
         if n and re.search(r'type="hidden"', t, re.I):
             campos[html.unescape(n.group(1))] = html.unescape(v.group(1)) if v else ""
-    ev = re.search(r"Investigaciones\s*</h\d>(.*?)<h\d[^>]*>\s*Memorias", h, re.S | re.I)
-    evento = [x for x in (_texto(p) for p in re.split(r"<br\s*/?>|</p>|</div>|</h\d>|</span>", ev.group(1))) if x] if ev else []
+    ev = re.search(r">\s*Investigaciones\s*<(.*?)>\s*Memorias\s*<", h, re.S | re.I)
+    evento = [x for x in (_texto(p) for p in re.split(r"<br\s*/?>|</p>|</div>|</h\d>|</span>|</li>", "<" + ev.group(1) + ">")) if x] if ev else []
     filas = []
     for f in re.split(r"<tr\b", h, flags=re.I)[1:]:
         f = f.split("</tr>")[0]
@@ -54,5 +54,26 @@ def listar(a):
 
 
 def bajar(a, boton, campos):
-    d = dict(campos, __EVENTTARGET=boton, __EVENTARGUMENT="")
-    return pedir("POST", BASE, params={"anio": a}, data=d)
+    """El sitio manda el PDF y no avisa que terminó: se corta cuando el archivo está entero y pasan 8 segundos sin datos."""
+    d, ultimo = dict(campos, __EVENTTARGET=boton, __EVENTARGUMENT=""), None
+    for i, espera in enumerate((8, 30, 90, 180)):
+        b = b""
+        try:
+            with _s.post(BASE, params={"anio": a}, data=d, stream=True, timeout=(30, espera), headers={"Accept-Encoding": "identity"}) as r:
+                if r.status_code != 200:
+                    raise RuntimeError("HTTP %d" % r.status_code)
+                while True:
+                    try:
+                        c = r.raw._fp.read1(1 << 16)     # lo que haya llegado, sin esperar a llenar el pedazo
+                    except OSError:                       # pasaron `espera` segundos sin datos
+                        break
+                    if not c:
+                        break
+                    b += c
+            if b[:4] == b"%PDF" and b"%%EOF" in b[-2048:]:
+                return b
+            ultimo = "incompleto (%d bytes)" % len(b)
+        except (requests.RequestException, RuntimeError) as e:
+            ultimo = "%s: %s" % (type(e).__name__, str(e)[:120])
+        time.sleep(3 * (i + 1))
+    raise RuntimeError(ultimo)
